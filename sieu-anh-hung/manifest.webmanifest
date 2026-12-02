@@ -1,0 +1,14 @@
+{
+  "name": "Cẩm Nang Siêu Anh Hùng Hội Tụ",
+  "short_name": "Cẩm Nang SAHHT",
+  "description": "Hướng dẫn build tướng, sự kiện, tài nguyên và người mới.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f7fb",
+  "theme_color": "#1d3a8a",
+  "lang": "vi",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
