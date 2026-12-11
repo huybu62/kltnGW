@@ -43,6 +43,8 @@ interface ThietBi {
     fun vuotNhanh(x0: Float, y0: Float, x1: Float, y1: Float) = vuot(x0, y0, x1, y1)
     /** Trang đang xem của bảng chọn đá (trang, số trang) đọc từ chấm trang; null nếu không biết. */
     fun trang(): Pair<Int, Int>? = null
+    /** Đọc riêng con số trong vùng nhỏ (vd số chồng "x3" ở góc biểu tượng đá) – phóng to rồi đọc chữ. null: không đọc được. */
+    fun docSo(x0: Float, y0: Float, x1: Float, y1: Float): Int? = null
     /** Nút Quay lại của máy (dự phòng khi nút quay lại trong game bị che). */
     fun quayLai() {}
     fun cham(x: Float, y: Float)
@@ -183,10 +185,18 @@ class BanSuc(private val tb: ThietBi, private val cd: CaiDat) {
         return false
     }
 
+    /** Hàng đá đã xong thường chồng nhiều viên ("x3" nhỏ, đọc chữ cả màn hay sót): đọc riêng góc biểu tượng. */
+    private fun docChong(m: ManHinh, h: Hang): Hang {
+        val ry = (h.y - m.gy) / m.k
+        val (x0, y0) = m.ra(300f, ry + 20f); val (x1, y1) = m.ra(560f, ry + 140f)
+        val n = tb.docSo(x0, y0, x1, y1) ?: return h
+        return if (n in 2..99) h.copy(soLuong = n) else h
+    }
+
     /** Đọc cả danh sách đá (gộp các trang, bỏ phần trùng do vuốt chồng lên nhau). */
     private fun quetDanhSach(): List<Hang> {
         val tatCa = ArrayList<Hang>()
-        duyetDanhSach { m -> gop(tatCa, m.hang); false }
+        duyetDanhSach { m -> gop(tatCa, m.hang.map { if (it.soLuong == 1 && daXong(it.da)) docChong(m, it) else it }); false }
         return tatCa
     }
 
@@ -608,9 +618,14 @@ class BanSuc(private val tb: ThietBi, private val cd: CaiDat) {
     // ---------- đá trong bộ ----------
     private fun daXong(d: Da) = d.lv == cd.capDich && d.he == he && Pham.datToi(d.pham, cd.mucTieu)
 
-    private fun thieu(ds: List<Hang>): ChiSo? = cd.soLuong.entries.firstOrNull { (cs, can) ->
-        can > 0 && ds.filter { it.da.chiSo == cs && daXong(it.da) }.sumOf { it.soLuong } < can
-    }?.key
+    // số viên đã xong đọc lúc bắt đầu + số viên app làm xong trong lượt này (phòng đọc sót số chồng)
+    private val goc = HashMap<ChiSo, Int>()
+    private val daLam = HashMap<ChiSo, Int>()
+    private var vuaXong = false
+
+    private fun coDu(ds: List<Hang>, cs: ChiSo) = maxOf(ds.filter { it.da.chiSo == cs && daXong(it.da) }.sumOf { it.soLuong }, (goc[cs] ?: 0) + (daLam[cs] ?: 0))
+
+    private fun thieu(ds: List<Hang>): ChiSo? = cd.soLuong.entries.firstOrNull { (cs, can) -> can > 0 && coDu(ds, cs) < can }?.key
 
     /**
      * Làm một viên LV6 tới phẩm mục tiêu.
@@ -624,7 +639,7 @@ class BanSuc(private val tb: ThietBi, private val cd: CaiDat) {
         tb.log("💎 Làm đá $hien → ${cd.mucTieu}·${he.ten}")
         val mucS = cd.mucTieu == 'S'
         while (true) {
-            if (daXong(hien)) { tb.log("✔ Xong 1 viên: $hien"); return true }
+            if (daXong(hien)) { tb.log("✔ Xong 1 viên: $hien"); vuaXong = true; return true }
             if (hien.he == he && hien.pham == 'B') { thacAn(2); hien = hien.copy(pham = null, he = null); continue }
             if (mucS && cd.nhaMayLv6 && hien.he == he && hien.pham == 'A') {
                 tb.log("  Viên đang ở A → Thác Ấn bằng Đá In SSS lấy A-SSS, rồi điểm hóa lại chính viên này")
@@ -663,7 +678,7 @@ class BanSuc(private val tb: ThietBi, private val cd: CaiDat) {
         tb.log("💎 Làm đá $hien → ${cd.mucTieu}·${he.ten} (điểm hóa bằng ${tenBac(bac)})")
         val nhaMayRa = daThacRa('B', cd.inNhaMay)
         while (true) {
-            if (daXong(hien)) { tb.log("✔ Xong 1 viên: $hien"); return true }
+            if (daXong(hien)) { tb.log("✔ Xong 1 viên: $hien"); vuaXong = true; return true }
             if (cd.inKhiB > 0 && hien.he == he && hien.pham == 'B') { thacAn(cd.inKhiB); hien = hien.copy(pham = null, he = null); continue }
             val xong: (HieuQua) -> Boolean = { hq -> hq.he == he && (Pham.datToi(hq.pham, cd.mucTieu) || (cd.inKhiB > 0 && hq.pham == 'B')) }
             when (val kq = diemHoaToiKhi(bac, xong)) {
@@ -686,12 +701,16 @@ class BanSuc(private val tb: ThietBi, private val cd: CaiDat) {
             while (!dung) {
                 val ds = quetDanhSach()
                 tb.log("  Đọc hết danh sách: ${tomTat(ds)}")
+                if (goc.isEmpty()) for (c in ChiSo.values()) goc[c] = ds.filter { it.da.chiSo == c && daXong(it.da) }.sumOf { it.soLuong }
+                tb.log("  Đã có: " + cd.soLuong.filter { it.value > 0 }.entries.joinToString { "${it.key.ten} ${coDu(ds, it.key)}/${it.value}" })
                 val cs = thieu(ds)
                 if (cs == null) { tb.log("🎉 Đã đủ số đá LV${cd.capDich} ${cd.mucTieu}·${he.ten}"); return true }
                 val ung = ds.map { it.da }.filter { it.lv == cd.capDich && it.chiSo == cs && !daXong(it) && (it.pham == null || it.he == he) }
                 val da = ung.sortedBy { if (it.he == he) 0 else 1 }.firstOrNull()
                     ?: run { tb.log("⛔ Thiếu đá LV${cd.capDich}-${cs.ten} chưa ban sức (hoặc đúng hệ) để làm → dừng"); return false }
+                vuaXong = false
                 if (!(if (cd.capDich == 7) lamDaLv7(da) else lamDaLv6(da))) return false
+                if (vuaXong) daLam[cs] = (daLam[cs] ?: 0) + 1
             }
         } catch (e: DungLai) {
             tb.log(if (dung) "■ Đã dừng" else "⛔ ${e.message}")

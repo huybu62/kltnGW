@@ -81,6 +81,7 @@ class GameGia(
     override fun manNhanh(): ManNhanh = buocDong().let {
         when (man) { LoaiMan.CHON_DA -> ManNhanh.CHON; LoaiMan.DIEM_HOA, LoaiMan.THAC_AN -> ManNhanh.BANG; LoaiMan.CHINH -> ManNhanh.CHINH; else -> ManNhanh.KHAC }
     }
+    var chongKhongDoc = false
     var dongCham = 0 // bảng chọn đóng chậm: sau khi chạm thẻ còn hiện thêm N lần nhìn
     var boQuaCham = 0 // số cú chạm thẻ đầu tiên game không nhận
     private var choDong = 0
@@ -94,7 +95,9 @@ class GameGia(
             val hien = da.drop(cuon).take(4)
             ManHinh(
                 LoaiMan.CHINH, 0f, 0f, 1f, daChon = da.getOrNull(chon),
-                hang = hien.mapIndexed { i, d -> Hang(d, 600f, 300f + i * 176f, cuon + i == chon) },
+                hang = hien.mapIndexed { i, d -> Hang(d, 600f, 300f + i * 176f, cuon + i == chon) }
+                    // như game: các viên đã ban sức giống hệt nhau chồng thành 1 hàng, số chồng đọc không ra
+                    .filterIndexed { i, h -> !(chongKhongDoc && h.da.pham != null && da.indexOf(h.da) < cuon + i) },
             )
         }
         LoaiMan.DIEM_HOA, LoaiMan.THAC_AN -> {
@@ -399,5 +402,19 @@ class BanSucTest {
         assertEquals(false, BanSuc(g, cd).chay())
         assertEquals(0, g.diemHoa[Pair(3, He.LANHCHUA)])
         assertEquals(1000, g.diemHoa[Pair(1, He.LANHCHUA)]) // không chạy nhà máy vô ích
+    }
+
+    @Test
+    fun soChongDocSotVanKhongLamThua() {
+        // đủ 3 viên HP thì phải sang làm viên cơ bản, dù danh sách chỉ thấy 1 hàng HP (chồng x3 đọc không ra)
+        val ds = mutableListOf(lv6(null, null, ChiSo.HP), lv6(null, null, ChiSo.HP), lv6(null, null, ChiSo.HP), lv6(null, null, ChiSo.HP),
+            lv6(null, null, ChiSo.VATCONG), Da(5, null, null, ChiSo.HP))
+        val g = GameGia(ds, mutableMapOf(Pair(1, He.LANHCHUA) to 100000), mutableMapOf(2 to 5000), seed = 5, tiLe = 0.4)
+        g.chongKhongDoc = true
+        val cd = CaiDat(he = He.LANHCHUA, mucTieu = 'A', soLuong = mutableMapOf(ChiSo.HP to 3, ChiSo.VATCONG to 1))
+        assertTrue(BanSuc(g, cd).chay())
+        assertEquals(3, g.da.count { it.chiSo == ChiSo.HP && it.lv == 6 && it.pham != null && Pham.datToi(it.pham, 'A') })
+        assertTrue("viên HP thứ 4 không bị làm", g.da.contains(lv6(null, null, ChiSo.HP)))
+        assertEquals(1, g.da.count { it.chiSo == ChiSo.VATCONG && Pham.datToi(it.pham, 'A') })
     }
 }

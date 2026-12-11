@@ -441,6 +441,22 @@ class TroNangService : AccessibilityService() {
         return Pair(k, chu)
     }
 
+    /** Đọc riêng con số nhỏ trong vùng (toạ độ ảnh chụp): cắt, phóng to 3 lần rồi đọc chữ. */
+    private fun docSoVung(x0: Float, y0: Float, x1: Float, y1: Float): Int? {
+        val k = ChupManHinhService.instance?.chup() ?: return null
+        val a = x0.toInt().coerceIn(0, k.w - 1); val b = y0.toInt().coerceIn(0, k.h - 1)
+        val w = (x1.toInt() - a).coerceIn(1, k.w - a); val h = (y1.toInt() - b).coerceIn(1, k.h - b)
+        val goc = Kho.bitmap(k.w, k.h, k.px)
+        val cat = android.graphics.Bitmap.createScaledBitmap(android.graphics.Bitmap.createBitmap(goc, a, b, w, h), w * 3, h * 3, true)
+        val nd = docChu ?: TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).also { docChu = it }
+        val kq = try { Tasks.await(nd.process(InputImage.fromBitmap(cat, 0)), 5, TimeUnit.SECONDS) } catch (e: Exception) { return null }
+        for (bl in kq.textBlocks) for (l in bl.lines) {
+            val t = l.text.replace(" ", "")
+            Regex("^[xX×*]?(\\d{1,2})$").find(t)?.let { return it.groupValues[1].toIntOrNull() }
+        }
+        return null
+    }
+
     /** Chụp màn hình, đọc chữ, đọc màn Ban Sức. */
     private fun nhinBS(): ManHinh? {
         val (k, chu) = docChuManHinh() ?: return null
@@ -599,6 +615,7 @@ class TroNangService : AccessibilityService() {
             override fun cham(x: Float, y: Float) = this@TroNangService.cham(x, y, 40)
             override fun chamLau(x: Float, y: Float) = this@TroNangService.cham(x, y, 130)
             override fun quayLai() { performGlobalAction(GLOBAL_ACTION_BACK) }
+            override fun docSo(x0: Float, y0: Float, x1: Float, y1: Float): Int? = docSoVung(x0, y0, x1, y1)
             override fun vuot(x0: Float, y0: Float, x1: Float, y1: Float) = this@TroNangService.vuot(x0, y0, x1, y1, 1000)
             override fun vuotNhanh(x0: Float, y0: Float, x1: Float, y1: Float) = this@TroNangService.vuot(x0, y0, x1, y1, 280)
             override fun trang(): Pair<Int, Int>? = ChupManHinhService.instance?.chup()?.let { DocMan.trangChon(it.bs()) }
