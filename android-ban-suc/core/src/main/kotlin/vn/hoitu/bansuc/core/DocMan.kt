@@ -17,7 +17,8 @@ data class HieuQua(val pham: Char?, val he: He?)
 data class Hang(val da: Da, val x: Float, val y: Float, val daChon: Boolean, val soLuong: Int = 1)
 
 /**
- * Một thẻ trong bảng chọn đá. [bac]: 1 = xanh lam (B-S / Đá In S), 2 = tím (B-SS / Đá In SS), 3 = vàng (A-SSS / Đá In SSS).
+ * Một thẻ trong bảng chọn đá. [bac]: 1 = xanh lam (B-S / Đá In S), 2 = tím (B-SS / Đá In SS), 3 = vàng (A-SSS / Đá In SSS),
+ * 4 = vàng (B-SSS – cùng màu A-SSS, phân biệt bằng chữ).
  * [daIn]: thẻ Đá In (bảng Thác Ấn) hay Đá Điểm Hóa.
  */
 data class The(val bac: Int, val daIn: Boolean, val he: He?, val soLuong: Int?, val x: Float, val y: Float, val chu: String, val vi: Int = -1)
@@ -322,7 +323,10 @@ object DocMan {
             if (bac == null) {
                 // không có màu (vd chạy thử không có ảnh): đọc bậc từ chữ
                 bac = if (daIn) Regex("DAIN(S{1,3})").find(n)?.groupValues?.get(1)?.length
-                else when (Regex("(ASSS|BSS|BS)DA").find(n)?.groupValues?.get(1)) { "BS" -> 1; "BSS" -> 2; "ASSS" -> 3; else -> null }
+                else when (Regex("(ASSS|BSSS|8SSS|BSS|BS)DA").find(n)?.groupValues?.get(1)) { "BS" -> 1; "BSS" -> 2; "ASSS" -> 3; "BSSS", "8SSS" -> 4; else -> null }
+            } else if (bac == 3 && !daIn) {
+                // thẻ vàng: A-SSS hay B-SSS – chỉ chữ phân biệt được; không đọc rõ thì bỏ qua (khỏi chọn nhầm)
+                bac = when (Regex("([AB8])SSS").find(n)?.groupValues?.get(1)) { "A" -> 3; "B", "8" -> 4; else -> null }
             }
             if (bac == null) continue
             val he = if (daIn) null else VanBan.timHe(n.substringAfter("DIEMHOA", n.substringAfter("DIEM", n)))

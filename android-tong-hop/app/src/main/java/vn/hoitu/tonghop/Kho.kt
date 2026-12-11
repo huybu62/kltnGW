@@ -137,7 +137,54 @@ object Kho {
             soLuong = sl,
             nhaMayLv6 = p.getBoolean("nha_may_lv6", false),
             nghiMs = p.getInt("nghi_ms", 600),
+            capDich = p.getInt("cap_dich", 6), daLv7A = p.getInt("da_lv7_a", 4), daLv7S = p.getInt("da_lv7_s", 4),
+            inKhiB = p.getInt("in_khi_b", 3), daNhaMay = p.getInt("da_nha_may", 1), inNhaMay = p.getInt("in_nha_may", 3),
         )
+    }
+
+    /** Một bộ trong chuỗi liên hoàn. */
+    data class Bo(var bat: Boolean, var he: He, var mucTieu: Char, var coBan: ChiSo, var soBo: Int)
+
+    fun docLienHoan(ctx: Context): Pair<Boolean, List<Bo>> {
+        val p = ctx.getSharedPreferences(BS, Context.MODE_PRIVATE)
+        val mac = listOf(ChiSo.PHONG, ChiSo.TOCDO, ChiSo.VATCONG, ChiSo.MACONG)
+        return Pair(p.getBoolean("lien_hoan", false), (0 until 4).map { i ->
+            Bo(p.getBoolean("lh_bat_$i", false),
+                runCatching { He.valueOf(p.getString("lh_he_$i", He.LANHCHUA.name)!!) }.getOrDefault(He.LANHCHUA),
+                p.getString("lh_muc_$i", "A")!!.firstOrNull() ?: 'A',
+                runCatching { ChiSo.valueOf(p.getString("lh_cb_$i", mac[i].name)!!) }.getOrDefault(mac[i]),
+                p.getInt("lh_so_$i", 1))
+        })
+    }
+
+    fun luuLienHoan(ctx: Context, bat: Boolean, ds: List<Bo>) {
+        val e = ctx.getSharedPreferences(BS, Context.MODE_PRIVATE).edit().putBoolean("lien_hoan", bat)
+        ds.forEachIndexed { i, b ->
+            e.putBoolean("lh_bat_$i", b.bat).putString("lh_he_$i", b.he.name).putString("lh_muc_$i", b.mucTieu.toString())
+                .putString("lh_cb_$i", b.coBan.name).putInt("lh_so_$i", b.soBo)
+        }
+        e.apply()
+    }
+
+    /**
+     * Chuỗi lượt chạy cho liên hoàn: gom theo hệ; mỗi hệ chạy mục tiêu A cho tổng số viên (viên S cũng tính là ≥A)
+     * rồi mục tiêu S cho phần bộ S. Cài đặt đá / cấp lấy từ [goc].
+     */
+    fun chuoiLienHoan(goc: CaiDatBS, ds: List<Bo>): List<CaiDatBS> {
+        val kq = ArrayList<CaiDatBS>()
+        val bat = ds.filter { it.bat && it.soBo > 0 }
+        for (he in bat.map { it.he }.distinct()) {
+            val cua = bat.filter { it.he == he }
+            fun dem(bo: List<Bo>): MutableMap<ChiSo, Int> {
+                val m = ChiSo.values().associateWith { 0 }.toMutableMap()
+                for (b in bo) { m[ChiSo.HP] = m[ChiSo.HP]!! + b.soBo * 3; m[b.coBan] = m[b.coBan]!! + b.soBo }
+                return m
+            }
+            val s = cua.filter { it.mucTieu == 'S' }
+            if (cua.any { it.mucTieu == 'A' }) kq += goc.copy(he = he, mucTieu = 'A', soLuong = dem(cua))
+            if (s.isNotEmpty()) kq += goc.copy(he = he, mucTieu = 'S', soLuong = dem(s))
+        }
+        return kq
     }
 
     /** Số viên tùy chỉnh (chỉ dùng khi bật tùy chỉnh). */
@@ -150,6 +197,8 @@ object Kho {
         val e = ctx.getSharedPreferences(BS, Context.MODE_PRIVATE).edit()
             .putString("he", cd.he.name).putString("muc_tieu", cd.mucTieu.toString())
             .putBoolean("nha_may_lv6", cd.nhaMayLv6).putInt("nghi_ms", cd.nghiMs)
+            .putInt("cap_dich", cd.capDich).putInt("da_lv7_a", cd.daLv7A).putInt("da_lv7_s", cd.daLv7S)
+            .putInt("in_khi_b", cd.inKhiB).putInt("da_nha_may", cd.daNhaMay).putInt("in_nha_may", cd.inNhaMay)
         tuyChinh?.forEach { (cs, n) -> e.putInt("sl_${cs.name}", n) }
         e.apply()
     }

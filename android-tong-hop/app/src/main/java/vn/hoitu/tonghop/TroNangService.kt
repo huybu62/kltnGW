@@ -340,9 +340,41 @@ class TroNangService : AccessibilityService() {
         if (dangChay == Tool.BS) {
             c.addView(chu("Đang chạy: ${cd.mucTieu}·${cd.he.ten} – dừng để sửa cài đặt", 12f, mau = Color.rgb(255, 200, 120)))
         } else {
-            c.addView(oChon("Hệ:", He.values().toList(), { it.ten }, { cd.he }) { cd.he = it; luu() })
-            c.addView(oChon("Phẩm mục tiêu:", listOf('A', 'S'), { if (it == 'A') "A (dùng B-SS)" else "S (dùng A-SSS)" }, { cd.mucTieu }) { cd.mucTieu = it; luu() })
+            val (lh0, bo) = Kho.docLienHoan(this)
+            var lienHoan = lh0
+            fun luuLH() = Kho.luuLienHoan(this, lienHoan, bo)
+            val tenBac = { b: Int -> vn.hoitu.bansuc.core.tenBac(b) }
+            c.addView(oChon("Cấp đá làm:", listOf(6, 7), { if (it == 6) "LV6" else "LV7 (bỏ qua LV6)" }, { cd.capDich }) { cd.capDich = it; luu(); moBS() })
+            if (cd.capDich == 7) {
+                c.addView(chu("Chọn đá cho từng tình huống (LV7):", 12f, true, Color.rgb(255, 220, 150)))
+                c.addView(oChon("Mục tiêu A dùng:", listOf(4, 2, 3), tenBac, { cd.daLv7A }) { cd.daLv7A = it; luu() })
+                c.addView(oChon("Mục tiêu S dùng:", listOf(4, 3), tenBac, { cd.daLv7S }) { cd.daLv7S = it; luu() })
+                c.addView(oChon("LV7 rơi B → Thác Ấn:", listOf(3, 2, 0), { when (it) { 3 -> "In SSS (→B-SSS)"; 2 -> "In SS (→B-SS)"; else -> "Không" } }, { cd.inKhiB }) { cd.inKhiB = it; luu() })
+                c.addView(oChon("Nhà máy LV5 điểm hóa:", listOf(1, 2), tenBac, { cd.daNhaMay }) { cd.daNhaMay = it; luu() })
+                c.addView(oChon("Nhà máy LV5 ra B → Thác:", listOf(3, 2), { if (it == 3) "In SSS (→B-SSS)" else "In SS (→B-SS)" }, { cd.inNhaMay }) { cd.inNhaMay = it; luu() })
+            }
             c.addView(CheckBox(this).apply {
+                text = "Liên hoàn nhiều bộ (tối đa 4 bộ khác nhau)"; setTextColor(Color.WHITE); isChecked = lienHoan
+                setOnCheckedChangeListener { _, b -> lienHoan = b; luuLH(); moBS() }
+            })
+            if (lienHoan) {
+                bo.forEachIndexed { i, b ->
+                    c.addView(CheckBox(this).apply {
+                        text = "Bộ ${i + 1}"; setTextColor(Color.rgb(255, 220, 150)); isChecked = b.bat
+                        setOnCheckedChangeListener { _, x -> b.bat = x; luuLH() }
+                    })
+                    c.addView(oChon("  Hệ:", He.values().toList(), { it.ten }, { b.he }) { b.he = it; luuLH() })
+                    c.addView(oChon("  Phẩm:", listOf('A', 'S'), { it.toString() }, { b.mucTieu }) { b.mucTieu = it; luuLH() })
+                    c.addView(oChon("  Đá cơ bản:", listOf(ChiSo.PHONG, ChiSo.TOCDO, ChiSo.VATCONG, ChiSo.MACONG), { it.ten }, { b.coBan }) { b.coBan = it; luuLH() })
+                    c.addView(oSo("  Số bộ:", { b.soBo }, 1, 0, 50, { b.soBo = it; luuLH() }))
+                }
+                c.addView(chu("Chạy lần lượt từng hệ; bộ cùng hệ được gộp (làm A cho tất cả rồi nâng phần S).", 11f, mau = Color.LTGRAY))
+            }
+            if (!lienHoan) {
+            c.addView(oChon("Hệ:", He.values().toList(), { it.ten }, { cd.he }) { cd.he = it; luu() })
+            c.addView(oChon("Phẩm mục tiêu:", listOf('A', 'S'), { it.toString() }, { cd.mucTieu }) { cd.mucTieu = it; luu() })
+            }
+            if (cd.capDich == 6) c.addView(CheckBox(this).apply {
                 text = "Nhà máy LV6: viên đang ở A thì Thác Ấn SSS rồi điểm hóa lại"; setTextColor(Color.WHITE); isChecked = cd.nhaMayLv6
                 setOnCheckedChangeListener { _, b -> cd.nhaMayLv6 = b; luu() }
             })
@@ -355,12 +387,14 @@ class TroNangService : AccessibilityService() {
                     khungSo.addView(oChon("Đá cơ bản:", listOf(ChiSo.PHONG, ChiSo.TOCDO, ChiSo.VATCONG, ChiSo.MACONG), { it.ten }, { cn.coBan }) { cn.coBan = it; luu() })
                 }
             }
-            c.addView(CheckBox(this).apply {
-                text = "Tùy chỉnh số viên từng loại"; setTextColor(Color.WHITE); isChecked = cn.tuyChinh
-                setOnCheckedChangeListener { _, b -> cn.tuyChinh = b; luu(); veSo() }
-            })
-            veSo()
-            c.addView(khungSo)
+            if (!lienHoan) {
+                c.addView(CheckBox(this).apply {
+                    text = "Tùy chỉnh số viên từng loại"; setTextColor(Color.WHITE); isChecked = cn.tuyChinh
+                    setOnCheckedChangeListener { _, b -> cn.tuyChinh = b; luu(); veSo() }
+                })
+                veSo()
+                c.addView(khungSo)
+            }
             c.addView(oSo("Chờ sau bấm (ms):", { cd.nghiMs }, 50, 150, 5000, { cd.nghiMs = it; luu() }))
             c.addView(CheckBox(this).apply {
                 val p = getSharedPreferences("chung", MODE_PRIVATE)
@@ -554,7 +588,9 @@ class TroNangService : AccessibilityService() {
     private fun chayBS() {
         if (!coChup()) return
         val cd = Kho.docBS(this)
-        if (cd.soLuong.values.sum() == 0) { Toast.makeText(this, "Số lượng đang là 0", Toast.LENGTH_SHORT).show(); return }
+        val (lienHoan, bo) = Kho.docLienHoan(this)
+        val chuoi = if (lienHoan) Kho.chuoiLienHoan(cd, bo) else listOf(cd)
+        if (chuoi.isEmpty() || chuoi.all { it.soLuong.values.sum() == 0 }) { Toast.makeText(this, "Số lượng đang là 0 (chưa bật bộ nào?)", Toast.LENGTH_SHORT).show(); return }
         val tb = object : ThietBiBS {
             override fun nhin(): ManHinh? = nhinBS()
             override fun anh() = ChupManHinhService.instance?.chup()?.bs()
@@ -570,10 +606,15 @@ class TroNangService : AccessibilityService() {
             override fun ngu(ms: Long) = Thread.sleep(ms)
             override fun log(s: String) = this@TroNangService.log(s)
         }
-        val b = BanSuc(tb, cd)
-        bs = b
-        batDau(Tool.BS) { b.chay() }
-        trangThai("💎 ${cd.mucTieu}·${cd.he.ten}")
+        bs = BanSuc(tb, chuoi[0])
+        batDau(Tool.BS) {
+            for ((i, c) in chuoi.withIndex()) {
+                if (chuoi.size > 1) log("🔗 Liên hoàn ${i + 1}/${chuoi.size}: LV${c.capDich} ${c.mucTieu}·${c.he.ten}")
+                val b = if (i == 0) bs!! else BanSuc(tb, c).also { bs = it }
+                if (b.dung || !b.chay()) break
+            }
+        }
+        trangThai(if (chuoi.size > 1) "💎 Liên hoàn ${chuoi.size} lượt" else "💎 LV${cd.capDich} ${cd.mucTieu}·${cd.he.ten}")
     }
 
     // ================= chạy / dừng =================

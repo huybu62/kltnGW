@@ -17,6 +17,8 @@ import vn.hoitu.bansuc.core.ManNhanh
 import vn.hoitu.bansuc.core.Pham
 import vn.hoitu.bansuc.core.The
 import vn.hoitu.bansuc.core.ThietBi
+import vn.hoitu.bansuc.core.daThacRa
+import vn.hoitu.bansuc.core.mauCuaBac
 import kotlin.math.abs
 import kotlin.random.Random
 
@@ -68,7 +70,7 @@ class GameGia(
     private fun hq(d: Da) = HieuQua(d.pham, d.he)
 
     override fun bacCacO(): List<Int?> = if (man != LoaiMan.CHON_DA) List(8) { null } else
-        trangThe().let { t -> List(8) { i -> t.getOrNull(i)?.first?.let { b -> if (mauLuonXanh) 1 else b } } }
+        trangThe().let { t -> List(8) { i -> t.getOrNull(i)?.first?.let { b -> if (mauLuonXanh) 1 else mauCuaBac(b) } } }
 
     var docKhiChonDaIn = 0
     override fun nhin(): ManHinh = also { buocDong() }.also { soLanDoc++; if (man == LoaiMan.CHON_DA && bangChon == LoaiMan.THAC_AN) docKhiChonDaIn++ }.let { nhinThat() }
@@ -98,7 +100,7 @@ class GameGia(
         LoaiMan.DIEM_HOA, LoaiMan.THAC_AN -> {
             val d = da[chon]
             val sau = oDa?.let { (bac, h) ->
-                if (man == LoaiMan.THAC_AN) HieuQua(null, null) else HieuQua("BAS"[bac - 1], h)
+                if (man == LoaiMan.THAC_AN) HieuQua(null, null) else HieuQua("BASS"[bac - 1], h)
             }
             ManHinh(man, 0f, 0f, 1f, hien = hq(d), sau = sau, daThem = oDa != null)
         }
@@ -158,7 +160,7 @@ class GameGia(
             if ((diemHoa[khoa] ?: 0) <= 0) return
             diemHoa[khoa] = diemHoa[khoa]!! - 1
             if (diemHoa[khoa] == 0) oDa = null
-            val muc = "BAS"[bac - 1]
+            val muc = "BASS"[bac - 1] // B-S→B, B-SS→A, A-SSS→S, B-SSS→S
             val x = r.nextDouble()
             da[chon] = when {
                 x < tiLe -> d.copy(pham = muc, he = h)
@@ -169,7 +171,7 @@ class GameGia(
             if (d.pham == null || (daIn[bac] ?: 0) <= 0) return
             daIn[bac] = daIn[bac]!! - 1
             if (daIn[bac] == 0) oDa = null
-            val khoa = Pair(bac, d.he!!)
+            val khoa = Pair(daThacRa(d.pham, bac), d.he!!)
             diemHoa[khoa] = (diemHoa[khoa] ?: 0) + 1
             nhatKy += "thác ấn ${d} bằng In ${"S".repeat(bac)}"
             da[chon] = d.copy(pham = null, he = null)
@@ -365,5 +367,37 @@ class BanSucTest {
         g.boQuaCham = 3
         BanSuc(g, CaiDat(he = He.AETHER, mucTieu = 'A', soLuong = mutableMapOf(ChiSo.HP to 2))).chay()
         assertEquals(2, g.da.count { it.lv == 6 && it.chiSo == ChiSo.HP && it.he == He.AETHER && Pham.datToi(it.pham, 'A') })
+    }
+
+    private fun lv7(p: Char?, he: He?, cs: ChiSo) = Da(7, p, he, cs)
+
+    @Test
+    fun lamLv7BoQuaLv6() {
+        for (seed in 1..8) {
+            val ds = mutableListOf(lv7(null, null, ChiSo.HP), lv7(null, null, ChiSo.HP), lv7(null, null, ChiSo.HP), lv7(null, null, ChiSo.PHONG),
+                lv6(null, null, ChiSo.HP), Da(5, null, null, ChiSo.HP), Da(4, null, null, ChiSo.HP))
+            // có cả A-SSS: không được dùng khi đã chọn B-SSS cho LV7
+            val g = GameGia(ds, mutableMapOf(Pair(1, He.LANHCHUA) to 100000, Pair(3, He.LANHCHUA) to 7), mutableMapOf(2 to 5000, 3 to 5000), seed = seed, tiLe = 0.3, dongSauLam = seed % 2 == 0)
+            val cd = CaiDat(he = He.LANHCHUA, mucTieu = if (seed % 2 == 0) 'S' else 'A', soLuong = mutableMapOf(ChiSo.HP to 3, ChiSo.PHONG to 1), capDich = 7)
+            assertTrue(BanSuc(g, cd).chay())
+            val xong = g.da.filter { it.lv == 7 && it.he == He.LANHCHUA && Pham.datToi(it.pham, cd.mucTieu) }
+            assertEquals("seed $seed: ${g.da}", 3, xong.count { it.chiSo == ChiSo.HP })
+            assertEquals(1, xong.count { it.chiSo == ChiSo.PHONG })
+            assertTrue("không đụng LV6", g.da.contains(lv6(null, null, ChiSo.HP)))
+            assertEquals("không dùng A-SSS", 7, g.diemHoa[Pair(3, He.LANHCHUA)])
+            assertTrue("chỉ Thác Ấn bằng In SSS: ${g.nhatKy}", g.nhatKy.all { it.endsWith("In SSS") })
+            assertTrue(g.nhatKy.any { it.contains("LV5") })
+        }
+    }
+
+    @Test
+    fun lamLv7BangASSS_hetThiDung() {
+        // chọn A-SSS cho LV7 mục tiêu S: nhà máy LV5 không làm ra A-SSS → hết thì dừng
+        val ds = mutableListOf(lv7(null, null, ChiSo.HP), Da(5, null, null, ChiSo.HP))
+        val g = GameGia(ds, mutableMapOf(Pair(1, He.LANHCHUA) to 1000, Pair(3, He.LANHCHUA) to 2), mutableMapOf(2 to 50, 3 to 50), tiLe = 0.0)
+        val cd = CaiDat(he = He.LANHCHUA, mucTieu = 'S', soLuong = mutableMapOf(ChiSo.HP to 1), capDich = 7, daLv7S = 3)
+        assertEquals(false, BanSuc(g, cd).chay())
+        assertEquals(0, g.diemHoa[Pair(3, He.LANHCHUA)])
+        assertEquals(1000, g.diemHoa[Pair(1, He.LANHCHUA)]) // không chạy nhà máy vô ích
     }
 }

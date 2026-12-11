@@ -9,7 +9,22 @@ data class CaiDat(
     var soLuong: MutableMap<ChiSo, Int> = mutableMapOf(ChiSo.HP to 3, ChiSo.PHONG to 1), // số viên LV6 cần cho mỗi chỉ số
     var nhaMayLv6: Boolean = false, // hết đá A-SSS thì tự làm bằng 1 viên LV6 (lên A rồi Thác Ấn bằng Đá In SSS)
     var nghiMs: Int = 600, // chờ sau mỗi lần bấm Điểm Hóa / Thác Ấn
+    // ---- làm đá LV7 (bỏ qua LV6) ----
+    var capDich: Int = 6, // cấp đá cần làm: 6 hoặc 7
+    var daLv7A: Int = 4, // bậc đá điểm hóa LV7 khi mục tiêu A (2 B-SS, 3 A-SSS, 4 B-SSS)
+    var daLv7S: Int = 4, // bậc đá điểm hóa LV7 khi mục tiêu S
+    var inKhiB: Int = 3, // LV7 rơi đúng B: Thác Ấn bằng Đá In bậc này (3 SSS → B-SSS, 2 SS → B-SS, 0 = không, điểm hóa tiếp)
+    var daNhaMay: Int = 1, // nhà máy LV5 (khi làm LV7): điểm hóa bằng đá bậc này tới phẩm B (1 B-S, 2 B-SS)
+    var inNhaMay: Int = 3, // nhà máy LV5 (khi làm LV7): ra B thì Thác Ấn bằng Đá In bậc này (3 → B-SSS, 2 → B-SS)
 )
+
+/** Đá điểm hóa nhận được khi Thác Ấn đá phẩm [pham] bằng Đá In bậc [bacIn]. */
+fun daThacRa(pham: Char?, bacIn: Int): Int = if (bacIn == 3 && pham == 'B') 4 else bacIn
+
+/** Màu thẻ của bậc đá (B-SSS cùng màu vàng với A-SSS). */
+fun mauCuaBac(bac: Int) = if (bac == 4) 3 else bac
+
+fun tenBac(bac: Int) = when (bac) { 1 -> "B-S"; 2 -> "B-SS"; 3 -> "A-SSS"; 4 -> "B-SSS"; else -> "?" }
 
 /** Những gì bộ điều khiển cần từ điện thoại (nhìn màn hình đã đọc chữ, chạm, vuốt...). */
 interface ThietBi {
@@ -203,7 +218,7 @@ class BanSuc(private val tb: ThietBi, private val cd: CaiDat) {
     }
 
     private fun tenDa(bac: Int, daIn: Boolean) =
-        if (daIn) "Đá In " + "S".repeat(bac) else when (bac) { 1 -> "B-S"; 2 -> "B-SS"; else -> "A-SSS" } + " ${he.ten}"
+        if (daIn) "Đá In " + "S".repeat(bac) else tenBac(bac) + " ${he.ten}"
 
     // nhớ tồn kho (đọc từ số "xN" trên thẻ, trừ mỗi lần dùng, cộng khi Thác Ấn ra) và vị trí thẻ (trang, ô)
     private val tonKho = HashMap<String, Int>()
@@ -402,7 +417,7 @@ class BanSuc(private val tb: ThietBi, private val cd: CaiDat) {
             val dungTrang = if (trangChac() != null) toiTrang(bang, trang) else (0 until trang).all { latTrang(bang, sau = true) }
             var dungMau = false
             if (dungTrang) for (lan in 0 until 6) {
-                if (bacCacOChac()?.getOrNull(vi) == bac) { dungMau = true; break }
+                if (bacCacOChac()?.getOrNull(vi) == mauCuaBac(bac)) { dungMau = true; break }
                 ngu(150)
             }
             val mauHinh = hinhMau[key]
@@ -410,7 +425,9 @@ class BanSuc(private val tb: ThietBi, private val cd: CaiDat) {
                 if (lan > 0) ngu(150)
                 tb.anh()?.let { DocMan.giongThe(it, vi, mauHinh) >= 0.97f } ?: false
             }
-            if (dungMau && (daIn || dungHinh)) {
+            // thẻ vàng đá điểm hóa (A-SSS / B-SSS cùng màu, hình gần giống): đọc chữ xác nhận trước khi chạm
+            val dungChu = daIn || mauCuaBac(bac) != 3 || (dungHinh && cho(2000) { it.loai == LoaiMan.CHON_DA }?.the?.any { it.vi == vi && it.bac == bac } == true)
+            if (dungMau && (daIn || dungHinh) && dungChu) {
                 val (x, y) = ra(vi)
                 if (chonO(vi, x, y, true)) return Them.DUOC
             }
@@ -437,7 +454,7 @@ class BanSuc(private val tb: ThietBi, private val cd: CaiDat) {
             for (trang in 0 until 5) {
                 val mau = if (luot == 0) mauYen() else null
                 if (mau != null && mau.any { it != null }) thayThe = true
-                if (mau == null || mau.all { it == null } || bac in mau) {
+                if (mau == null || mau.all { it == null } || mauCuaBac(bac) in mau) {
                     val m = cho(3000) { it.loai == LoaiMan.CHON_DA } ?: return Them.LOI
                     if (m.the.isNotEmpty()) thayThe = true
                     val t = m.the.firstOrNull { it.bac == bac && it.daIn == daIn && (daIn || it.he == he) && (it.soLuong ?: 1) > 0 }
@@ -542,14 +559,17 @@ class BanSuc(private val tb: ThietBi, private val cd: CaiDat) {
         ngu(cd.nghiMs.toLong())
         cho(5000) { (it.loai == LoaiMan.THAC_AN && it.hien?.pham == null) || (it.loai == LoaiMan.CHINH && it.daChon != null && it.daChon.pham == null) }
             ?: throw DungLai("Thác Ấn không ăn (đá vẫn còn ${chu(truoc)})")
-        if (truoc.he == he) duocThem(khoa(bacIn, false))
-        tb.log("  Thác Ấn ${chu(truoc)} bằng ${tenDa(bacIn, true)} → +1 ${when (bacIn) { 2 -> "B-SS"; 3 -> "A-SSS"; else -> "B-S" }} ${he.ten}")
+        val ra = daThacRa(truoc.pham, bacIn)
+        if (truoc.he == he) duocThem(khoa(ra, false))
+        tb.log("  Thác Ấn ${chu(truoc)} bằng ${tenDa(bacIn, true)} → +1 ${tenBac(ra)} ${he.ten}")
         veManChinh()
     }
 
     // ---------- nhà máy ----------
-    /** Làm 1 viên B-SS bằng đá LV5 nhà máy. */
+    /** Làm 1 viên B-SS bằng đá LV5 nhà máy (làm LV7: theo cài đặt nhà máy, vd B-S → B → In SSS = B-SSS). */
     private fun lamBSS(): Boolean {
+        val daDH = if (cd.capDich == 7) cd.daNhaMay else 1
+        val inBac = if (cd.capDich == 7) cd.inNhaMay else 2
         var f: Da? = nhaMayLv5
         if (f == null || !chonDa(f)) {
             var tatCa = quetDanhSach()
@@ -569,16 +589,16 @@ class BanSuc(private val tb: ThietBi, private val cd: CaiDat) {
             if (!chonDa(f)) throw DungLai("Không chọn được đá LV5 nhà máy $f ($docDuocLanCuoi)")
         }
         f!!
-        tb.log("🏭 Nhà máy LV5 ($f): làm 1 viên B-SS ${he.ten}")
+        tb.log("🏭 Nhà máy LV5 ($f): làm 1 viên ${tenBac(daThacRa('B', inBac))} ${he.ten}")
         var hien: Da = f
         while (true) {
             if (hien.he == he && hien.pham == 'B') {
-                thacAn(2)
+                thacAn(inBac)
                 nhaMayLv5 = hien.copy(pham = null, he = null)
                 return true
             }
-            when (val kq = diemHoaToiKhi(1) { it.he == he && it.pham == 'B' }) {
-                is KetQua.HetDa -> { tb.log("⛔ Hết đá điểm hóa B-S ${he.ten}"); nhaMayLv5 = capNhat(hien, kq.hq); return false }
+            when (val kq = diemHoaToiKhi(daDH) { it.he == he && it.pham == 'B' }) {
+                is KetQua.HetDa -> { tb.log("⛔ Hết đá điểm hóa ${tenDa(daDH, false)}"); nhaMayLv5 = capNhat(hien, kq.hq); return false }
                 is KetQua.Dat -> { hien = hien.copy(pham = kq.hq.pham, he = kq.hq.he); veManChinh() }
             }
         }
@@ -586,7 +606,7 @@ class BanSuc(private val tb: ThietBi, private val cd: CaiDat) {
 
 
     // ---------- đá trong bộ ----------
-    private fun daXong(d: Da) = d.lv == 6 && d.he == he && Pham.datToi(d.pham, cd.mucTieu)
+    private fun daXong(d: Da) = d.lv == cd.capDich && d.he == he && Pham.datToi(d.pham, cd.mucTieu)
 
     private fun thieu(ds: List<Hang>): ChiSo? = cd.soLuong.entries.firstOrNull { (cs, can) ->
         can > 0 && ds.filter { it.da.chiSo == cs && daXong(it.da) }.sumOf { it.soLuong } < can
@@ -631,21 +651,51 @@ class BanSuc(private val tb: ThietBi, private val cd: CaiDat) {
         }
     }
 
-    fun chay() {
+    /**
+     * Làm một viên LV7 tới phẩm mục tiêu (bỏ qua LV6):
+     * điểm hóa bằng đá đã chọn cho mục tiêu A / S; rơi đúng B thì Thác Ấn (mặc định In SSS → +1 B-SSS) rồi làm lại;
+     * hết đá thì về nhà máy LV5 làm thêm (B-S → B → In SSS = B-SSS) rồi làm tiếp.
+     */
+    private fun lamDaLv7(batDau: Da): Boolean {
+        var hien = batDau
+        if (!chonDa(hien)) throw DungLai("Không chọn được đá $hien ($docDuocLanCuoi)")
+        val bac = if (cd.mucTieu == 'S') cd.daLv7S else cd.daLv7A
+        tb.log("💎 Làm đá $hien → ${cd.mucTieu}·${he.ten} (điểm hóa bằng ${tenBac(bac)})")
+        val nhaMayRa = daThacRa('B', cd.inNhaMay)
+        while (true) {
+            if (daXong(hien)) { tb.log("✔ Xong 1 viên: $hien"); return true }
+            if (cd.inKhiB > 0 && hien.he == he && hien.pham == 'B') { thacAn(cd.inKhiB); hien = hien.copy(pham = null, he = null); continue }
+            val xong: (HieuQua) -> Boolean = { hq -> hq.he == he && (Pham.datToi(hq.pham, cd.mucTieu) || (cd.inKhiB > 0 && hq.pham == 'B')) }
+            when (val kq = diemHoaToiKhi(bac, xong)) {
+                is KetQua.HetDa -> {
+                    hien = capNhat(hien, kq.hq)
+                    veManChinh()
+                    if (nhaMayRa != bac) { tb.log("⛔ Hết đá ${tenDa(bac, false)} (nhà máy LV5 đang làm ${tenBac(nhaMayRa)}, không làm được loại này) → dừng"); return false }
+                    if (!lamBSS()) return false
+                    if (!chonDa(hien)) { tb.log("  Không thấy lại đá $hien → đọc lại danh sách"); return true }
+                }
+                is KetQua.Dat -> { hien = hien.copy(pham = kq.hq.pham, he = kq.hq.he); veManChinh() }
+            }
+        }
+    }
+
+    /** true: đã đủ số đá. */
+    fun chay(): Boolean {
         try {
-            tb.log("▶ Bắt đầu: hệ ${he.ten}, mục tiêu ${cd.mucTieu}, " + cd.soLuong.filter { it.value > 0 }.entries.joinToString { "${it.key.ten} ${it.value}" })
+            tb.log("▶ Bắt đầu: LV${cd.capDich}, hệ ${he.ten}, mục tiêu ${cd.mucTieu}, " + cd.soLuong.filter { it.value > 0 }.entries.joinToString { "${it.key.ten} ${it.value}" })
             while (!dung) {
                 val ds = quetDanhSach()
                 tb.log("  Đọc hết danh sách: ${tomTat(ds)}")
                 val cs = thieu(ds)
-                if (cs == null) { tb.log("🎉 Đã đủ số đá ${cd.mucTieu}·${he.ten} → dừng"); return }
-                val ung = ds.map { it.da }.filter { it.lv == 6 && it.chiSo == cs && !daXong(it) && (it.pham == null || it.he == he) }
+                if (cs == null) { tb.log("🎉 Đã đủ số đá LV${cd.capDich} ${cd.mucTieu}·${he.ten}"); return true }
+                val ung = ds.map { it.da }.filter { it.lv == cd.capDich && it.chiSo == cs && !daXong(it) && (it.pham == null || it.he == he) }
                 val da = ung.sortedBy { if (it.he == he) 0 else 1 }.firstOrNull()
-                    ?: run { tb.log("⛔ Thiếu đá LV6-${cs.ten} chưa ban sức (hoặc đúng hệ) để làm → dừng"); return }
-                if (!lamDaLv6(da)) return
+                    ?: run { tb.log("⛔ Thiếu đá LV${cd.capDich}-${cs.ten} chưa ban sức (hoặc đúng hệ) để làm → dừng"); return false }
+                if (!(if (cd.capDich == 7) lamDaLv7(da) else lamDaLv6(da))) return false
             }
         } catch (e: DungLai) {
             tb.log(if (dung) "■ Đã dừng" else "⛔ ${e.message}")
         }
+        return false
     }
 }
