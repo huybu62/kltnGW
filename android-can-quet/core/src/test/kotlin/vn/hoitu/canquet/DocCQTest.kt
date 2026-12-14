@@ -170,4 +170,39 @@ class DocCQTest {
         assertTrue("lần nữa ${m2.nut["LAN_NUA"]}", gan(m2.nut["LAN_NUA"], 1127f, 300f, 50f))
         assertTrue("đóng ${m2.nut["DONG"]}", gan(m2.nut["DONG"], 1125f, 542f, 45f))
     }
+
+    @Test
+    fun dongTrangThaiTuDongKhongPhaiNhanAi() {
+        // "Đang càn quét kiến trúc" dưới nút Tự động chiến đấu không được coi là nhãn ải
+        val v = DocCQ.vungGame(1280, 720)
+        val m = DocCQ.doc(MauCQ.chu("chuong") + Chu("Đang càn quét kiến trúc", 1080f, 650f, 1250f, 672f), v)
+        assertEquals(LoaiCQ.CHUONG, m.loai)
+        assertEquals(listOf(1, 2, 3, 4), m.ai.map { it.so })
+        assertTrue(m.ai.none { vn.hoitu.bansuc.core.VanBan.chuan(it.chu).contains("CANQUET") })
+    }
+
+    @Test
+    fun bangTuDongChienDau() {
+        val v = DocCQ.vungGame(1280, 720)
+        val m = DocCQ.doc(MauCQ.chu("chuong") + listOf(
+            Chu("Tự động mua thể lực", 420f, 260f, 600f, 285f),
+            Chu("Thuốc thể lực còn lại hiện tại: 1987", 420f, 300f, 760f, 325f),
+            Chu("Thể lực còn lại 33890/120", 420f, 340f, 700f, 365f),
+        ), v)
+        assertTrue(m.bangTuDong)
+        assertTrue(m.nut.isEmpty())
+    }
+
+    @Test
+    fun ketQuaXnCanQuetLai() {
+        // màn kết quả sau x5/x10: nút "Càn quét lại" (10 chữ) → QUET_LAI, không phải màn kết quả quét lẻ
+        val v = DocCQ.vungGame(1280, 720)
+        val goc = MauCQ.chu("ket_qua_2")
+        val c = goc.first { it.text.startsWith("Canquet") }
+        val m = DocCQ.doc(goc.filter { it !== c } + Chu("Càn quét lại", c.x0, c.y0, c.x1, c.y1), v)
+        assertEquals(LoaiCQ.QUET_LAI, m.loai)
+        assertNotNull(m.nut["QUET_LAI"])
+        // "Càn quét lần nữa" vẫn là quét lẻ
+        assertEquals(LoaiCQ.KET_QUA, DocCQ.doc(goc.filter { it !== c } + Chu("Càn quét lần nữa", c.x0, c.y0, c.x1, c.y1), v).loai)
+    }
 }

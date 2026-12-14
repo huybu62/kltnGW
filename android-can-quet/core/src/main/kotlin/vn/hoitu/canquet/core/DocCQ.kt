@@ -26,6 +26,7 @@ data class ManCQ(
     val hoiCanQuet: Boolean = false, val hoiSo: Int? = null, // bảng hỏi "Càn quét N lần ... Xác nhận?"
     val nuoc: String? = null, val ai: List<AiChuong> = emptyList(), // màn chương
     val chuTho: String = "", // vài dòng chữ đọc được (ghi nhật ký khi kẹt)
+    val bangTuDong: Boolean = false, // bảng "Tự động chiến đấu" của game (có ô tự mua thể lực) – không chạm gì bên trong
 ) {
     fun ra(x: Float, y: Float) = Pair(gx + x * k, gy + y * k)
 }
@@ -116,6 +117,14 @@ object DocCQ {
             return null
         }
 
+        // 0) bảng "Tự động chiến đấu" của game (Tự động mua thể lực / Thuốc thể lực / Mảnh càn quét / Tự động vượt ải):
+        //    tuyệt đối không chạm bên trong (có ô tự mua thể lực) – chỉ đóng
+        val dauTuDong = listOf("TUDONGMUATHELUC" to 2, "THUOCTHELUC" to 1, "TUDONGVUOTAI" to 1, "THOIGIANCANQUET" to 2)
+        if (cs.any { c -> dauTuDong.any { (mau, sai) -> c.n.length >= mau.length - sai && VanBan.khoangCachDoan(mau, c.n) <= sai } } &&
+            cs.none { VanBan.khoangCachDoan("XACDINH", it.n) <= 1 }) {
+            return ManCQ(LoaiCQ.KHAC, gx, gy, k, chuTho = tho, bangTuDong = true)
+        }
+
         // 1) bảng hỏi xác nhận (đè lên bản đồ)
         val xacDinh = tim("XACDINH", 1)
         val xacNhan = tim("XACNHAN", 2)
@@ -130,7 +139,8 @@ object DocCQ {
             .firstNotNullOfOrNull { soPhanSo(it.c.text)?.first }
 
         // 2) màn kết quả sau xN: nút "Quét lại"
-        val quetLai = tim("QUETLAI", 1) { it.n.length <= 9 }
+        // nút "Quét lại" / "Càn quét lại" (không nhầm với "Càn quét lần nữa" của màn quét lẻ)
+        val quetLai = tim("QUETLAI", 1) { it.n.length <= 9 || (it.n.length <= 12 && it.n.endsWith("LAI") && !it.n.contains("NUA")) }
         if (quetLai != null) {
             val dong = tim("DONG", 0) { it.cx > 1300f } ?: tim("THOAT", 1)
             val nut = mutableMapOf("QUET_LAI" to nut(quetLai))
@@ -227,6 +237,8 @@ object DocCQ {
             val fx = x / REF_W; val fy = y / REF_H
             val n = VanBan.chuan(t)
             if (fx < 0.27f || fy < 0.16f) continue
+            // "Đang càn quét kiến trúc…" là dòng trạng thái dưới nút Tự động chiến đấu, không phải nhãn ải
+            if (n.startsWith("DANG") || VanBan.coGanDung("CANQUET", n, 1)) continue
             if (GIAO_DIEN_CHUONG.any { n.contains(it) } || n.contains("%") || n.count { it in 'A'..'Z' } < 3) continue
             // dòng vàng "Hoàn toàn thu hồi" hay bị đọc sai ("Hoan ton huhoi", "Hoantoanthuhot")
             if (VanBan.khoangCachDoan("HOANTOANTHUHOI", n.filter { it in 'A'..'Z' }) <= 4 && n.length <= 16) continue

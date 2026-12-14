@@ -137,6 +137,13 @@ class CanQuet(private val tb: ThietBiCQ, private val cd: CaiDatCQ) {
      * KHÔNG bấm Quay lại của máy (bấm nhầm ở bản đồ / màn chương là thoát ra sảnh game).
      */
     private fun goManLa(m: ManCQ, lan: Int) {
+        if (m.bangTuDong) {
+            // bảng Tự động chiến đấu: không chạm bên trong, đóng bằng Quay lại (xen chạm mép trên)
+            if (lan == 0) tb.log("  ⚠ Đang mở bảng Tự động chiến đấu → đóng (không chạm gì bên trong)")
+            if (lan % 2 == 0) tb.quayLai() else chamRef(m, DocCQ.MEP_TREN)
+            if (lan >= 10) throw DungCQ("Không đóng được bảng Tự động chiến đấu")
+            return
+        }
         if (cham(m, if (lan % 2 == 1 && m.nut.containsKey("TIEP2")) "TIEP2" else "TIEP")) {
             if (lan == 0) tb.log("  Màn lạ → bấm nút an toàn (đọc được: ${m.chuTho.take(120)})")
             if (lan >= 10) throw DungCQ("Gặp màn lạ không thoát được (đọc được: ${m.chuTho.take(160)})")
@@ -484,7 +491,8 @@ class CanQuet(private val tb: ThietBiCQ, private val cd: CaiDatCQ) {
                     val con = m.conLai
                     if (con == 0) { danhDauXong(ten, null) }
                     val duTL = (theLuc ?: Int.MAX_VALUE) >= n * cd.chiPhi
-                    if (con != null && con >= n && conDuocQuet() >= n && duTL && !duSoLan()) {
+                    // không đọc được "Số lần" vẫn bấm Càn quét lại: bảng hỏi (đúng x$n) sẽ xác nhận, không ra bảng hỏi thì thôi
+                    if ((con == null || con >= n) && conDuocQuet() >= n && duTL && !duSoLan()) {
                         cham(m, "QUET_LAI")
                         m = cho(4000) { it.loai == LoaiCQ.HOI }
                         if (m == null) { tb.log("  'Quét lại' không ra bảng hỏi → quét lẻ"); boiHong += ten; return }
@@ -590,8 +598,12 @@ class CanQuet(private val tb: ThietBiCQ, private val cd: CaiDatCQ) {
         for (cao in listOf(0.125f, 0.16f, 0.09f)) {
             val dy = cao * DocCQ.REF_H * m.k
             tb.cham(ai.x, maxOf(m.gy + 0.05f * DocCQ.REF_H * m.k, ai.y - dy))
-            val v = cho(9000, 700) { it.loai == LoaiCQ.BAN_DO || (it.loai == LoaiCQ.KHAC && it.nut.isNotEmpty()) }
+            val v = cho(9000, 700) { it.loai == LoaiCQ.BAN_DO || it.bangTuDong || (it.loai == LoaiCQ.KHAC && it.nut.isNotEmpty()) }
             if (v?.loai == LoaiCQ.BAN_DO) return true
+            if (v?.bangTuDong == true) {
+                tb.log("  ⚠ Chạm nhầm mở bảng Tự động chiến đấu → đóng, bỏ ải này")
+                veChuong(); return false
+            }
             if (v?.loai == LoaiCQ.KHAC) { cham(v, "TIEP"); cho(6000, 700) { it.loai == LoaiCQ.BAN_DO }?.let { return true } }
         }
         return false
